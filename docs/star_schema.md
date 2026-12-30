@@ -3,9 +3,10 @@
 ## Fact Table Grains
 
 - **`fact_sales`:** One row per fish type per order (after removing duplicates), with refunds kept in and flagged with `is_refund`.
-- **`fact_reviews`:** One row per review (`sentiment_score` added at end.
+- **`fact_reviews`:** One row per review (`sentiment_score` added at the end).
+- **`bridge_review_photo_tag`:** One row per tag per review photo (connects `fact_reviews` to `dim_photo_tag` for many-to-many tag analytics).
 
-## Fact Tables
+## Fact & Bridge Tables
 
 ### `fact_sales`
 - **Degenerate Dimension:** `order_id`
@@ -17,14 +18,19 @@
 - **Foreign Keys:** `posted_date_key`, `customer_key`, `fish_key`
 - **Measures:** `rating`, `likes`, `has_photo`, `sentiment_score` (optional)
 
+### `bridge_review_photo_tag`
+- **Keys:** `review_id` (FK to `fact_reviews`), `tag_key` (FK to `dim_photo_tag`)
+- **Purpose:** Many-to-many bridge allowing tag-level analysis (e.g. average rating or likes per photo tag) without duplicating rows in `fact_reviews`.
+
 ## Dimensions
 
-- **`dim_date`** (generated calendar table): `date_key` (PK), `date`, `day_name`, `week`, `month`, `quarter`, `year`[cite: 2]
-- **`dim_customer`** (SCD Type 2 on address changes): `customer_key` (PK), `customer_id`, `name`, `email`, `phone`, `delivery_address`, `postcode`, `valid_from`, `valid_to`, `is_current`[cite: 2, 3]
-- **`dim_fish`** (SCD Type 2 on `list_price_gbp`, built from `fish_catalogue.json` + `price_list.json`): `fish_key` (PK), `fish_id`, `name`, `category`, `origin`, `unit`, `msc_certified`, `list_price_gbp`, `valid_from`, `valid_to`, `is_current`[cite: 1, 2, 3]
+- **`dim_date`** (generated calendar table): `date_key` (PK), `date`, `day_name`, `week`, `month`, `quarter`, `year`
+- **`dim_customer`** (SCD Type 2 on address changes): `customer_key` (PK), `customer_id`, `name`, `email`, `phone`, `delivery_address`, `postcode`, `valid_from`, `valid_to`, `is_current`
+- **`dim_fish`** (SCD Type 2 on `list_price_gbp`, built from `fish_catalogue.json` + `price_list.json`): `fish_key` (PK), `fish_id`, `name`, `category`, `origin`, `unit`, `msc_certified`, `list_price_gbp`, `valid_from`, `valid_to`, `is_current`
 - **`dim_store`** (from `stores.csv`): `store_key` (PK), `store_id`, `store_name`, `area`, `postcode_district`, `opened_on`
 - **`dim_channel`**: `channel_key` (PK), `channel`
 - **`dim_payment_method`**: `payment_method_key` (PK), `payment_method`
+- **`dim_photo_tag`** (from `customer_reviews.jsonl` `photo.tags`): `tag_key` (PK), `tag`
 
 ## Star Schema Diagram
 
@@ -40,6 +46,9 @@ erDiagram
     DIM_DATE ||--o{ FACT_REVIEWS : posted_date_key
     DIM_CUSTOMER ||--o{ FACT_REVIEWS : customer_key
     DIM_FISH ||--o{ FACT_REVIEWS : fish_key
+
+    FACT_REVIEWS ||--o{ BRIDGE_REVIEW_PHOTO_TAG : review_id
+    DIM_PHOTO_TAG ||--o{ BRIDGE_REVIEW_PHOTO_TAG : tag_key
 
     FACT_SALES {
         string order_id
@@ -57,7 +66,7 @@ erDiagram
     }
 
     FACT_REVIEWS {
-        string review_id
+        string review_id PK
         int posted_date_key FK
         int customer_key FK
         int fish_key FK
@@ -65,6 +74,16 @@ erDiagram
         int likes
         boolean has_photo
         decimal sentiment_score
+    }
+
+    BRIDGE_REVIEW_PHOTO_TAG {
+        string review_id PK, FK
+        int tag_key PK, FK
+    }
+
+    DIM_PHOTO_TAG {
+        int tag_key PK
+        string tag
     }
 
     DIM_DATE {
@@ -122,12 +141,3 @@ erDiagram
         int payment_method_key PK
         string payment_method
     }
-```
-
-## Differences from `docs/target_model.md`
-
-- **Added `dim_payment_method`:** `Payment Method` (e.g. Card, Invoice) exists in `fish_market_sales.csv`, so keeping it as a dimension enables reporting revenue by payment method.
-- **Kept extra `fish_catalogue.json` attributes in `dim_fish`:** Included `origin`, `unit`, and `msc_certified` from `data/reference/fish_catalogue.json` for sourcing and sustainability reporting[cite: 1].
-- **Sourced `dim_fish` pricing history from `price_list.json`:** `list_price_gbp`, `valid_from`, `valid_to`, and `is_current` (`valid_to IS NULL`) track price changes over time (e.g. Carp dropping from £35 to £15 on 2024-07-06)[cite: 3].
-- **Enriched `dim_store` with `stores.csv` attributes:** Included `store_id`, `store_name`, `area`, `postcode_district`, and `opened_on` from `data/reference/stores.csv`.
-- **Kept `phone` in `dim_customer`:** Retained because it exists in `fish_market_sales.csv` and serves as a fallback for customer identity when email is missing
