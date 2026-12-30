@@ -11,3 +11,17 @@
 - Decision: suggested src/ layout
 - Why: I aim to keep the suggested src/ and tests/ layout from the main README (ingestion/, transformation/, orchestration/, quality/, infra/, and tests/), keeping all pipeline code separated by responsibility rather than mixing it in the root directory.
 - Consequences: May need adapting if tools change.
+
+## 003. Normalising Nested Review Photo Tags (Module 3)
+- Date: 2026-12-30
+- Options: Keep `photo` as a nested JSON column inside `review`, or normalise into separate `review_photo` and `review_photo_tag` tables in Silver
+- Decision: Normalise into `review_photo` and `review_photo_tag` tables in the Silver layer (while keeping raw JSONL untouched in Bronze)
+- Why: Most reviews have `photo: null`, and `photo.tags` is a one-to-many array. Flattening them into dedicated tables avoids repeated JSON parsing and null-checking during downstream analytics (e.g. comparing photo tags against ratings or likes).
+- Consequences: Two additional small tables and one `UNNEST` transformation step in the Silver pipeline.
+
+## 004. SCD Strategy
+- Date: 2026-12-30
+- Options: SCD Type 1 (overwrite), SCD Type 2 (historical rows with validity dates), or snapshot per batch
+- Decision: SCD Type 2 (using `valid_from` and `valid_to` columns)
+- Why: Official fish prices change over time, and historical sales need to be joined against the exact price valid on the transaction date (`valid_from <= sale_date <= valid_to`) to preserve accurate revenue and margin reporting.
+- Consequences: Slightly larger dimension table and date-range join logic required in downstream transformations, rather than simple key-only joins.
